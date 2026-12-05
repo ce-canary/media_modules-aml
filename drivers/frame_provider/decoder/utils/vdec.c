@@ -946,6 +946,7 @@ static void hevc_arb_ctrl(bool enable)
 static void dec_dmc_port_ctrl(bool dmc_on, u32 target)
 {
 	unsigned long flags;
+	ulong timeout;
 	unsigned int sts_reg_addr = DMC_CHAN_STS;
 	unsigned int mask = 0;
 	unsigned int cpu_type = get_cpu_major_id();
@@ -1035,9 +1036,19 @@ static void dec_dmc_port_ctrl(bool dmc_on, u32 target)
 			sts_reg_addr = DMC_CHAN_STS;
 			break;
 		}
-		while (!(codec_dmcbus_read(sts_reg_addr)
-				& mask))
-				;
+		timeout = jiffies + (HZ / 10);
+		while (!(codec_dmcbus_read(sts_reg_addr) & mask)) {
+			if (time_after(jiffies, timeout))
+				break;
+		}
+		if (!(codec_dmcbus_read(sts_reg_addr) & mask))
+			pr_err("%s: target %u no ack, req 0x%x sts[0x%x] 0x%x mask 0x%x\n",
+				__func__, target,
+				codec_dmcbus_read(DMC_REQ_CTRL), sts_reg_addr,
+				codec_dmcbus_read(sts_reg_addr), mask);
+		/* memory is freed once this returns, so wait for the ack asleep */
+		while (!(codec_dmcbus_read(sts_reg_addr) & mask))
+			msleep(jiffies_to_msecs(HZ / 10));
 	}
 }
 
