@@ -187,6 +187,7 @@ static DEFINE_SPINLOCK(vdec_spin_lock);
 #define DISABLE_FRAME_INFO 2
 
 #define RESET7_REGISTER_LEVEL 0x1127
+#define P_RESETCTRL_RESET5 0x05
 #define P_RESETCTRL_RESET5_LEVEL 0x15
 #define P_RESETCTRL_RESET6_LEVEL 0x16
 
@@ -1163,6 +1164,23 @@ static void vdec_enable_DMC(struct vdec_s *vdec)
 		/*must to be reset the dmc pipeline if it's g12b.*/
 		if (get_cpu_type() == AM_MESON_CPU_MAJOR_ID_G12B)
 			vdec_dmc_pipeline_reset();
+
+		/* the vdec pipe keeps the last session's state */
+		if (input->target == VDEC_INPUT_TARGET_VLD) {
+			switch (get_cpu_major_id()) {
+			case AM_MESON_CPU_MAJOR_ID_SC2:
+			case AM_MESON_CPU_MAJOR_ID_S4:
+			case AM_MESON_CPU_MAJOR_ID_S4D:
+			case AM_MESON_CPU_MAJOR_ID_S1A:
+			case AM_MESON_CPU_MAJOR_ID_S7:
+			case AM_MESON_CPU_MAJOR_ID_S7D:
+			case AM_MESON_CPU_MAJOR_ID_S6:
+				WRITE_RESET_REG(P_RESETCTRL_RESET5, BIT(0));
+				break;
+			default:
+				break;
+			}
+		}
 
 		dec_dmc_port_ctrl(1, input->target);
 	}
