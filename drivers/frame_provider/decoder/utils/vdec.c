@@ -258,6 +258,7 @@ struct vdec_core_s {
 	struct task_struct *thread;
 	struct workqueue_struct *vdec_core_wq;
 	struct reset_control *hevc_reset;
+	struct reset_control *vdec_reset;
 
 	unsigned long sched_mask;
 	struct vdec_isr_context_s isr_context[VDEC_IRQ_MAX];
@@ -780,19 +781,25 @@ static void vdec_fps_detec(int id)
 	vdec_fps_unlock(vdec_core, flags);
 }
 
-static void vdec_dmc_pipeline_reset(void)
+static void vdec_dmc_pipeline_reset(int target)
 {
-	/*
-	 * bit15: vdec_piple
-	 * bit14: hevc_dmc_piple
-	 * bit13: hevcf_dmc_pipl
-	 * bit12: wave420_dmc_pipl
-	 * bit11: hcodec_dmc_pipl
-	 */
+	if (get_cpu_type() == AM_MESON_CPU_MAJOR_ID_G12B) {
+		/*
+		 * bit15: vdec_piple
+		 * bit14: hevc_dmc_piple
+		 * bit13: hevcf_dmc_pipl
+		 * bit12: wave420_dmc_pipl
+		 * bit11: hcodec_dmc_pipl
+		 */
+		WRITE_RESET_REG(RESET7_REGISTER,
+			(1 << 15) | (1 << 14) | (1 << 13) |
+			(1 << 12) | (1 << 11));
+		return;
+	}
 
-	WRITE_RESET_REG(RESET7_REGISTER,
-		(1 << 15) | (1 << 14) | (1 << 13) |
-		(1 << 12) | (1 << 11));
+	/* the vdec pipe keeps the last session's state */
+	if (target == VDEC_INPUT_TARGET_VLD)
+		reset_control_reset(vdec_core->vdec_reset);
 }
 
 static void vdec_stop_armrisc(int hw)
@@ -1160,9 +1167,7 @@ static void vdec_enable_DMC(struct vdec_s *vdec)
 			}
 		}
 
-		/*must to be reset the dmc pipeline if it's g12b.*/
-		if (get_cpu_type() == AM_MESON_CPU_MAJOR_ID_G12B)
-			vdec_dmc_pipeline_reset();
+		vdec_dmc_pipeline_reset(input->target);
 
 		dec_dmc_port_ctrl(1, input->target);
 	}
@@ -7670,6 +7675,12 @@ EXPORT_SYMBOL(vdec_mm_dma_flush);
 static int vdec_probe(struct platform_device *pdev)
 {
 	s32 i, r;
+	struct reset_control *vdec_reset;
+
+	vdec_reset = devm_reset_control_get_optional_exclusive(&pdev->dev,
+			"vdec_dmc_pipel");
+	if (IS_ERR(vdec_reset))
+		return PTR_ERR(vdec_reset);
 
 	vdec_core = (struct vdec_core_s *)devm_kzalloc(&pdev->dev,
 			sizeof(struct vdec_core_s), GFP_KERNEL);
@@ -7677,6 +7688,8 @@ static int vdec_probe(struct platform_device *pdev)
 		pr_err("vdec core allocation failed.\n");
 		return -ENOMEM;
 	}
+
+	vdec_core->vdec_reset = vdec_reset;
 
 	atomic_set(&vdec_core->vdec_nr, 0);
 	sema_init(&vdec_core->sem, 1);
